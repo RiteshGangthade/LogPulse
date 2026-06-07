@@ -1,0 +1,15 @@
+# Auto-provision Prometheus as a datasource in Grafana
+# This datasource is available in BOTH orgs (orgId: 1 for default, we add another for tenant2)
+apiVersion: 1
+
+datasources:
+  # Datasource for Org 1 (Main Org / default)
+  - name: Prometheus
+    type: prometheus
+    access: proxy
+    orgId: 1
+    url: http://prometheus:9090
+    isDefault: true
+    editable: true
+
+  # Org 2 datasource is added by the setup script after Org 2 is created

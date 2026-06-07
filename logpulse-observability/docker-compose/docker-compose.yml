@@ -1,0 +1,97 @@
+version: "3.8"
+
+# ============================================================================
+# LogPulse Observability Stack
+# Run with: docker-compose up --build
+# ============================================================================
+
+services:
+  # ---------- Spring Boot main service ----------
+  main-service:
+    build:
+      context: ../main-service
+      dockerfile: Dockerfile
+    container_name: logpulse-main
+    ports:
+      - "8080:8080"       # POST /ingest from Postman, GET /actuator/prometheus
+    networks:
+      - observability
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ---------- Sidecar — pushes metrics to Grafana Tenant 2 ----------
+  sidecar:
+    build:
+      context: ../sidecar
+      dockerfile: Dockerfile
+    container_name: logpulse-sidecar
+    depends_on:
+      main-service:
+        condition: service_healthy
+      grafana:
+        condition: service_started
+    environment:
+      METRICS_SOURCE_URL: http://main-service:8080/actuator/prometheus
+      # Grafana's built-in Prometheus-compatible import endpoint
+      REMOTE_WRITE_URL: http://grafana:3000/api/v1/import/prometheus
+      TENANT_ID: tenant2
+      PUSH_INTERVAL: "15"
+      GRAFANA_USER: admin
+      GRAFANA_PASSWORD: admin
+    networks:
+      - observability
+
+  # ---------- Prometheus — scrapes Spring Boot metrics ----------
+  prometheus:
+    image: prom/prometheus:v2.53.0
+    container_name: logpulse-prometheus
+    ports:
+      - "9090:9090"       # Prometheus UI
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.retention.time=7d"
+    networks:
+      - observability
+
+  # ---------- Grafana — multi-tenant dashboards ----------
+  grafana:
+    image: grafana/grafana:11.4.0
+    container_name: logpulse-grafana
+    ports:
+      - "3000:3000"       # Grafana UI (admin/admin)
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: admin
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      # Auto-create Org 2 is not natively supported, so we use the setup script
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboard.json:/var/lib/grafana/dashboards/dashboard.json:ro
+      - grafana-data:/var/lib/grafana
+    networks:
+      - observability
+
+  # ---------- One-shot container to create Grafana Org 2 ----------
+  grafana-setup:
+    image: curlimages/curl:8.7.1
+    container_name: logpulse-grafana-setup
+    depends_on:
+      grafana:
+        condition: service_started
+    entrypoint: ["/bin/sh", "/setup/setup-orgs.sh"]
+    volumes:
+      - ./grafana/setup-orgs.sh:/setup/setup-orgs.sh:ro
+    networks:
+      - observability
+
+volumes:
+  grafana-data:
+
+networks:
+  observability:
+    driver: bridge

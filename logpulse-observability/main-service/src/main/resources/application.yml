@@ -1,0 +1,12 @@
+server:
+  port: 8080
+
+# Expose Prometheus actuator endpoint for scraping
+management:
+  endpoints:
+    web:
+      exposure:
+        include: prometheus,health,info
+  metrics:
+    tags:
+      application: logpulse

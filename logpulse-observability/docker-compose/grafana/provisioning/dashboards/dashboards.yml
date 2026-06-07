@@ -1,0 +1,13 @@
+# Tell Grafana where to find dashboard JSON files
+apiVersion: 1
+
+providers:
+  - name: "LogPulse Dashboards"
+    orgId: 1           # Org 2 dashboard is created by setup script post-boot
+    folder: ""
+    type: file
+    disableDeletion: false
+    editable: true
+    options:
+      path: /var/lib/grafana/dashboards
+      foldersFromFilesStructure: false

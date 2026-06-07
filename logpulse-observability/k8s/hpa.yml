@@ -1,0 +1,59 @@
+# ============================================================================
+# HorizontalPodAutoscaler — scales LogPulse based on RPM custom metric
+#
+# How it works:
+# 1. Spring Boot exposes logpulse_rpm gauge via /actuator/prometheus
+# 2. Prometheus scrapes it
+# 3. The Prometheus Adapter (or KEDA) exposes it as a custom.metrics.k8s.io API
+# 4. HPA reads the custom metric and scales accordingly
+#
+# To make custom metrics work in Minikube, you need the prometheus-adapter:
+#   helm install prometheus-adapter prometheus-community/prometheus-adapter \
+#     --set prometheus.url=http://prometheus:9090 \
+#     --set rules.custom[0].seriesQuery='logpulse_rpm' \
+#     --set rules.custom[0].metricsQuery='avg(logpulse_rpm)' \
+#     --set rules.custom[0].name.as='logpulse_rpm' \
+#     --set rules.custom[0].resources.overrides.pod.resource='pod'
+# ============================================================================
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: logpulse-hpa
+  namespace: default
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: logpulse
+  minReplicas: 2
+  maxReplicas: 10
+  behavior:
+    scaleUp:
+      stabilizationWindowSeconds: 30      # React quickly to traffic spikes
+      policies:
+        - type: Pods
+          value: 2
+          periodSeconds: 60               # Add up to 2 pods per minute
+    scaleDown:
+      stabilizationWindowSeconds: 300     # Wait 5 min before scaling down
+      policies:
+        - type: Pods
+          value: 1
+          periodSeconds: 120              # Remove 1 pod every 2 minutes
+  metrics:
+    # Primary: custom RPM metric (requires prometheus-adapter)
+    - type: Pods
+      pods:
+        metric:
+          name: logpulse_rpm
+        target:
+          type: AverageValue
+          averageValue: "100"             # Target: 100 RPM per pod
+
+    # Fallback: CPU-based scaling works out of the box
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70          # Scale at 70% CPU

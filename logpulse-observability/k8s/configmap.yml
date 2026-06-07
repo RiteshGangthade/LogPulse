@@ -1,0 +1,51 @@
+# Prometheus scrape config for Minikube — mounted into the Prometheus pod
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: prometheus-config
+  namespace: default
+data:
+  prometheus.yml: |
+    global:
+      scrape_interval: 10s
+      evaluation_interval: 10s
+
+    scrape_configs:
+      # Scrape all pods with the annotation prometheus.io/scrape: "true"
+      - job_name: "logpulse"
+        kubernetes_sd_configs:
+          - role: pod
+        relabel_configs:
+          # Only scrape pods that have prometheus.io/scrape = "true"
+          - source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_scrape]
+            action: keep
+            regex: "true"
+          # Use the prometheus.io/path annotation for metrics path
+          - source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_path]
+            action: replace
+            target_label: __metrics_path__
+            regex: (.+)
+          # Use the prometheus.io/port annotation for the port
+          - source_labels: [__address__, __meta_kubernetes_pod_annotation_prometheus_io_port]
+            action: replace
+            regex: ([^:]+)(?::\d+)?;(\d+)
+            replacement: $1:$2
+            target_label: __address__
+          # Add pod name as a label
+          - source_labels: [__meta_kubernetes_pod_name]
+            action: replace
+            target_label: pod
+---
+# Sidecar configuration
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: sidecar-config
+  namespace: default
+data:
+  METRICS_SOURCE_URL: "http://localhost:8080/actuator/prometheus"
+  REMOTE_WRITE_URL: "http://grafana:3000/api/v1/import/prometheus"
+  TENANT_ID: "tenant2"
+  PUSH_INTERVAL: "15"
+  GRAFANA_USER: "admin"
+  GRAFANA_PASSWORD: "admin"
